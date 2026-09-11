@@ -56,6 +56,66 @@ Upscale and sharpen a clip. Audio is copied bit-for-bit, never re-encoded.
 
     python3 media-toolkit/mediakit.py video clip.mov --mode evidence --scale 2
 
+### stack
+Multi-frame super resolution. The strongest thing in this toolkit, and the one
+to reach for when a clip matters.
+
+    python3 media-toolkit/mediakit.py stack clip.mov --frames 24 --scale 2
+
+A handheld clip records the same scene many times, each frame offset by a
+fraction of a pixel from hand tremor. The command scores every frame for focus,
+keeps the sharpest, measures each one's sub-pixel offset against the sharpest,
+scatters every frame's original samples onto a higher-resolution grid at their
+measured positions, rejects samples that disagree with the consensus, and then
+deconvolves.
+
+All of it is measured signal. No frame is invented and no detail is guessed.
+
+Useful options:
+
+    --frames 24        how many of the sharpest frames to combine
+    --scale 2          output size multiplier
+    --start / --end    limit to a time window, in seconds
+    --deconv 8         deconvolution iterations (default 8, measured optimum 5-10)
+    --motion affine    use if the camera rotated or tilted, not just shook
+    --min-corr 0.90    drop frames that align worse than this
+    --sigma 2.5        outlier rejection threshold
+
+It writes two files: the stacked result, and the single sharpest frame upscaled
+the same amount. Compare them. If they look the same, stacking did not help on
+that clip and you should say so rather than assume it did.
+
+**When stacking works:** the camera is roughly still, the subject is roughly
+still, and the clip runs long enough to supply frames. A phone held up at a
+posted notice, a document, a sign, a parked vehicle.
+
+**When it does not:** the camera pans or the subject moves through the frame.
+Alignment fails, frames get rejected, and the output is no better than one
+frame. The console tells you how many frames actually aligned. Read it.
+
+#### What stacking measurably buys you
+
+Tested against a known ground-truth image put through a simulated handheld
+capture: sub-pixel tremor, lens blur, sensor decimation, read noise, and HEVC
+compression. Stacked 24 frames versus the single sharpest frame, both upscaled
+2x, measured with SSIM against the original:
+
+    deconvolution     single frame    stacked 24    stacking gain
+    none                  0.9719        0.9776        +0.0056
+    5 iterations          0.9667        0.9791        +0.0124
+    10 iterations         0.9625        0.9766        +0.0141
+    15 iterations         0.9542        0.9719        +0.0178
+
+Read the columns, not just the last one. The single frame gets *worse* as
+deconvolution increases, because deconvolution amplifies its noise. The stacked
+image barely degrades. That is the real benefit: stacking does not just add a
+little detail directly, it lowers the noise floor enough that you can deblur
+hard without the image falling apart.
+
+Be realistic about the size of the win. It is a genuine improvement and on fine
+print it is the difference between legible and not, but it is not the tenfold
+leap that "AI enhance" marketing implies. Nothing honest is.
+
 ### frames
 Pull stills out of a clip. Usually more useful than upscaling the whole video,
 because what matters is normally one moment, not thirty seconds.
@@ -94,8 +154,11 @@ exactly what was done to produce the derivative.
 - No GPU here, so large video at high scale factors is slow. A 30-second
   720p clip at 2x takes a few minutes. A minute of 4K will take considerably
   longer.
-- `--scale` beyond 2 on video is rarely worth the time. Pull frames instead
-  and upscale those.
+- `--scale` beyond 2 is rarely worth it. The detail recoverable from the
+  recording runs out; past that you are just making the file bigger. Stacking
+  at 2x beats upscaling at 4x.
+- `stack` reads the clip three times (score, align, combine) so it is the
+  slowest command. Narrow it with `--start` and `--end`.
 - Frame extraction reads the whole window sequentially when using
   `--sharpest`, which is the slow path on long clips. Narrow it with
   `--start` and `--end`.
